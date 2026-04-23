@@ -1,10 +1,13 @@
-import { spawn } from "child_process";
+import { spawn, execSync } from "child_process";
 import path from "path";
 import fs from "fs";
 import { addBuildLog, updateProjectStatus } from "./db";
 
 const FLUTTER_BIN = "/home/ubuntu/flutter-sdk/bin/flutter";
 const PROJECTS_DIR = "/home/ubuntu/flutter-projects";
+const ANDROID_SDK_DIR = "/home/ubuntu/android-sdk";
+const ANDROID_DEPS_REPO = "https://github.com/Carlos20473736/Android-Studio.git";
+const ANDROID_DEPS_LOCAL = "/home/ubuntu/android-studio-deps";
 
 // In-memory event emitter for SSE
 type LogListener = (data: { step: string; message: string }) => void;
@@ -38,11 +41,11 @@ function emitLog(projectId: number, step: string, message: string) {
 function getBuildEnv(): Record<string, string> {
   return {
     ...process.env as Record<string, string>,
-    PATH: `/home/ubuntu/flutter-sdk/bin:/usr/lib/jvm/java-17-openjdk-amd64/bin:/home/ubuntu/android-sdk/cmdline-tools/latest/bin:/home/ubuntu/android-sdk/platform-tools:${process.env.PATH}`,
+    PATH: `/home/ubuntu/flutter-sdk/bin:/usr/lib/jvm/java-17-openjdk-amd64/bin:${ANDROID_SDK_DIR}/cmdline-tools/latest/bin:${ANDROID_SDK_DIR}/platform-tools:${process.env.PATH}`,
     PUB_CACHE: "/home/ubuntu/.pub-cache",
     FLUTTER_ROOT: "/home/ubuntu/flutter-sdk",
-    ANDROID_HOME: "/home/ubuntu/android-sdk",
-    ANDROID_SDK_ROOT: "/home/ubuntu/android-sdk",
+    ANDROID_HOME: ANDROID_SDK_DIR,
+    ANDROID_SDK_ROOT: ANDROID_SDK_DIR,
     JAVA_HOME: "/usr/lib/jvm/java-17-openjdk-amd64",
     // Limit Gradle JVM memory to prevent OOM daemon crashes
     GRADLE_OPTS: "-Xmx1536m -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dkotlin.daemon.jvm.options=-Xmx512m",
@@ -88,6 +91,89 @@ function runCommand(
 
 export function getProjectDir(projectId: number): string {
   return path.join(PROJECTS_DIR, `project_${projectId}`);
+}
+
+/**
+ * Ensure Android SDK dependencies are available by pulling from the GitHub repository.
+ * If the SDK is already present locally, it pulls updates. Otherwise, it clones and extracts.
+ */
+async function ensureAndroidSdkFromGit(projectId: number): Promise<void> {
+  const sdkMarker = path.join(ANDROID_SDK_DIR, "licenses");
+
+  // If SDK already exists with licenses, just pull latest from git
+  if (fs.existsSync(sdkMarker)) {
+    emitLog(projectId, "build", "Android SDK already available locally.\n");
+
+    // Pull latest updates from git repo in background
+    try {
+      if (fs.existsSync(path.join(ANDROID_DEPS_LOCAL, ".git"))) {
+        emitLog(projectId, "build", "Checking for SDK updates from GitHub...\n");
+        execSync("git pull --ff-only 2>&1 || true", {
+          cwd: ANDROID_DEPS_LOCAL,
+          timeout: 30000,
+        });
+      }
+    } catch {
+      // Ignore pull errors — we already have the SDK locally
+    }
+    return;
+  }
+
+  // SDK not found — clone from GitHub and extract
+  emitLog(projectId, "build", "Android SDK not found. Downloading from GitHub repository...\n");
+  emitLog(projectId, "build", `Repository: ${ANDROID_DEPS_REPO}\n`);
+
+  // Clone if not already cloned
+  if (!fs.existsSync(path.join(ANDROID_DEPS_LOCAL, ".git"))) {
+    emitLog(projectId, "build", "Cloning Android SDK dependencies repository...\n");
+
+    const cloneCode = await runCommand(
+      "git",
+      ["clone", ANDROID_DEPS_REPO, ANDROID_DEPS_LOCAL],
+      "/home/ubuntu",
+      projectId,
+      "build"
+    );
+
+    if (cloneCode !== 0) {
+      throw new Error("Failed to clone Android SDK dependencies from GitHub");
+    }
+  }
+
+  // Check if LFS files need to be pulled
+  const tarPath = path.join(ANDROID_DEPS_LOCAL, "sdk-essential.tar.gz");
+  if (!fs.existsSync(tarPath) || fs.statSync(tarPath).size < 1000) {
+    emitLog(projectId, "build", "Pulling LFS files (Android SDK archive)...\n");
+    const lfsCode = await runCommand(
+      "git",
+      ["lfs", "pull"],
+      ANDROID_DEPS_LOCAL,
+      projectId,
+      "build"
+    );
+
+    if (lfsCode !== 0) {
+      throw new Error("Failed to pull Android SDK LFS files from GitHub");
+    }
+  }
+
+  // Extract the SDK
+  emitLog(projectId, "build", "Extracting Android SDK from archive...\n");
+  fs.mkdirSync(ANDROID_SDK_DIR, { recursive: true });
+
+  const extractCode = await runCommand(
+    "tar",
+    ["-xzf", tarPath, "-C", "/home/ubuntu", "--strip-components=0"],
+    "/home/ubuntu",
+    projectId,
+    "build"
+  );
+
+  if (extractCode !== 0) {
+    throw new Error("Failed to extract Android SDK from archive");
+  }
+
+  emitLog(projectId, "build", "Android SDK installed successfully from GitHub!\n");
 }
 
 /**
@@ -149,9 +235,8 @@ function prepareGradleProperties(flutterRoot: string) {
 /**
  * Kill any lingering Gradle daemons to free memory before a new build.
  */
-async function killGradleDaemons(projectId: number) {
+async function killGradleDaemons() {
   try {
-    const androidDir = path.join(getProjectDir(projectId), "..");
     await new Promise<void>((resolve) => {
       const proc = spawn("pkill", ["-f", "GradleDaemon"], {
         stdio: "ignore",
@@ -239,18 +324,19 @@ export async function runBuildPipeline(
     await updateProjectStatus(projectId, "building");
     emitLog(projectId, "build", `Starting flutter build ${buildType}...\n`);
 
-    // For APK builds: prepare gradle.properties to limit memory and kill old daemons
+    // For APK builds: ensure Android SDK from Git, prepare gradle.properties, kill old daemons
     if (buildType === "apk") {
+      emitLog(projectId, "build", "Preparing Android SDK dependencies from GitHub...\n");
+      await ensureAndroidSdkFromGit(projectId);
       emitLog(projectId, "build", "Configuring Gradle memory limits (1.5GB max) to prevent OOM...\n");
       prepareGradleProperties(flutterRoot);
-      await killGradleDaemons(projectId);
+      await killGradleDaemons();
     }
 
     let buildArgs: string[];
     if (buildType === "web") {
       buildArgs = ["build", "web", "--release"];
     } else {
-      // Use --no-tree-shake-icons to reduce memory usage during build
       buildArgs = ["build", "apk", "--release"];
     }
 

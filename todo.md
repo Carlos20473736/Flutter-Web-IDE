@@ -39,3 +39,7 @@
 - [x] Testar build APK com projeto Flutter real
 - [x] Fix: Gradle daemon crash (OOM) — limitar memória JVM do Gradle e usar --no-daemon
 - [x] Criar gradle.properties automaticamente no projeto antes do build APK com limites de memória
+- [x] Clonar repositório GitHub com dependências do Android Studio
+- [x] Analisar estrutura do repositório e identificar dependências (SDK, build-tools, etc.)
+- [x] Configurar buildPipeline para usar dependências do repositório Git ao compilar APK
+- [x] Testar build APK usando dependências do repositório
