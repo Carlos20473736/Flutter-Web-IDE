@@ -47,3 +47,8 @@
 - [x] Atualizar sdk-essential.tar.gz com NDK incluído (sdk-ndk.tar.gz separado)
 - [x] Atualizar buildPipeline para garantir extração do NDK
 - [x] Atualizar README do repositório Git com informações do NDK
+- [x] Empacotar Flutter SDK e enviar ao repositório Git
+- [x] Empacotar Java 17 (JDK) e enviar ao repositório Git
+- [x] Atualizar buildPipeline para auto-instalar Flutter SDK do Git
+- [x] Atualizar buildPipeline para auto-instalar Java 17 do Git
+- [x] Servidor só precisa de Git + Git LFS para funcionar
