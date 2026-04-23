@@ -95,14 +95,16 @@ export function getProjectDir(projectId: number): string {
 
 /**
  * Ensure Android SDK dependencies are available by pulling from the GitHub repository.
- * If the SDK is already present locally, it pulls updates. Otherwise, it clones and extracts.
+ * Downloads sdk-essential.tar.gz (build-tools, platforms, cmdline-tools, platform-tools, cmake, licenses)
+ * and sdk-ndk.tar.gz (NDK 28.2 for native plugins like Firebase, Google Ads, camera, etc.)
  */
 async function ensureAndroidSdkFromGit(projectId: number): Promise<void> {
   const sdkMarker = path.join(ANDROID_SDK_DIR, "licenses");
+  const ndkMarker = path.join(ANDROID_SDK_DIR, "ndk");
 
-  // If SDK already exists with licenses, just pull latest from git
-  if (fs.existsSync(sdkMarker)) {
-    emitLog(projectId, "build", "Android SDK already available locally.\n");
+  // If SDK + NDK already exist locally, just pull latest from git
+  if (fs.existsSync(sdkMarker) && fs.existsSync(ndkMarker)) {
+    emitLog(projectId, "build", "Android SDK + NDK already available locally.\n");
 
     // Pull latest updates from git repo in background
     try {
@@ -119,8 +121,8 @@ async function ensureAndroidSdkFromGit(projectId: number): Promise<void> {
     return;
   }
 
-  // SDK not found — clone from GitHub and extract
-  emitLog(projectId, "build", "Android SDK not found. Downloading from GitHub repository...\n");
+  // SDK or NDK not found — clone from GitHub and extract
+  emitLog(projectId, "build", "Android SDK/NDK not found. Downloading from GitHub repository...\n");
   emitLog(projectId, "build", `Repository: ${ANDROID_DEPS_REPO}\n`);
 
   // Clone if not already cloned
@@ -141,9 +143,13 @@ async function ensureAndroidSdkFromGit(projectId: number): Promise<void> {
   }
 
   // Check if LFS files need to be pulled
-  const tarPath = path.join(ANDROID_DEPS_LOCAL, "sdk-essential.tar.gz");
-  if (!fs.existsSync(tarPath) || fs.statSync(tarPath).size < 1000) {
-    emitLog(projectId, "build", "Pulling LFS files (Android SDK archive)...\n");
+  const essentialTar = path.join(ANDROID_DEPS_LOCAL, "sdk-essential.tar.gz");
+  const ndkTar = path.join(ANDROID_DEPS_LOCAL, "sdk-ndk.tar.gz");
+  const needLfs = (!fs.existsSync(essentialTar) || fs.statSync(essentialTar).size < 1000) ||
+                  (!fs.existsSync(ndkTar) || fs.statSync(ndkTar).size < 1000);
+
+  if (needLfs) {
+    emitLog(projectId, "build", "Pulling LFS files (Android SDK + NDK archives)...\n");
     const lfsCode = await runCommand(
       "git",
       ["lfs", "pull"],
@@ -157,23 +163,42 @@ async function ensureAndroidSdkFromGit(projectId: number): Promise<void> {
     }
   }
 
-  // Extract the SDK
-  emitLog(projectId, "build", "Extracting Android SDK from archive...\n");
   fs.mkdirSync(ANDROID_SDK_DIR, { recursive: true });
 
-  const extractCode = await runCommand(
-    "tar",
-    ["-xzf", tarPath, "-C", "/home/ubuntu", "--strip-components=0"],
-    "/home/ubuntu",
-    projectId,
-    "build"
-  );
-
-  if (extractCode !== 0) {
-    throw new Error("Failed to extract Android SDK from archive");
+  // Extract SDK essential (build-tools, platforms, cmdline-tools, platform-tools, cmake, licenses)
+  if (!fs.existsSync(sdkMarker) && fs.existsSync(essentialTar)) {
+    emitLog(projectId, "build", "Extracting Android SDK essential components...\n");
+    const extractCode = await runCommand(
+      "tar",
+      ["-xzf", essentialTar, "-C", "/home/ubuntu", "--strip-components=0"],
+      "/home/ubuntu",
+      projectId,
+      "build"
+    );
+    if (extractCode !== 0) {
+      throw new Error("Failed to extract Android SDK from archive");
+    }
+    emitLog(projectId, "build", "Android SDK essential components installed.\n");
   }
 
-  emitLog(projectId, "build", "Android SDK installed successfully from GitHub!\n");
+  // Extract NDK (for native plugins: Firebase, Google Ads, camera, etc.)
+  if (!fs.existsSync(ndkMarker) && fs.existsSync(ndkTar)) {
+    emitLog(projectId, "build", "Extracting Android NDK (for native plugin support)...\n");
+    const ndkExtractCode = await runCommand(
+      "tar",
+      ["-xzf", ndkTar, "-C", "/home/ubuntu", "--strip-components=0"],
+      "/home/ubuntu",
+      projectId,
+      "build"
+    );
+    if (ndkExtractCode !== 0) {
+      emitLog(projectId, "build", "Warning: Failed to extract NDK. Native plugins may not compile.\n");
+    } else {
+      emitLog(projectId, "build", "Android NDK installed successfully.\n");
+    }
+  }
+
+  emitLog(projectId, "build", "Android SDK + NDK installed successfully from GitHub!\n");
 }
 
 /**

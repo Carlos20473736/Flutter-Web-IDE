@@ -43,3 +43,7 @@
 - [x] Analisar estrutura do repositório e identificar dependências (SDK, build-tools, etc.)
 - [x] Configurar buildPipeline para usar dependências do repositório Git ao compilar APK
 - [x] Testar build APK usando dependências do repositório
+- [x] Empacotar NDK do Android SDK e enviar ao repositório Git
+- [x] Atualizar sdk-essential.tar.gz com NDK incluído (sdk-ndk.tar.gz separado)
+- [x] Atualizar buildPipeline para garantir extração do NDK
+- [x] Atualizar README do repositório Git com informações do NDK
