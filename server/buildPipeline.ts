@@ -48,9 +48,12 @@ function runCommand(
       cwd,
       env: {
         ...process.env,
-        PATH: `/home/ubuntu/flutter-sdk/bin:${process.env.PATH}`,
+        PATH: `/home/ubuntu/flutter-sdk/bin:/usr/lib/jvm/java-17-openjdk-amd64/bin:/home/ubuntu/android-sdk/cmdline-tools/latest/bin:/home/ubuntu/android-sdk/platform-tools:${process.env.PATH}`,
         PUB_CACHE: "/home/ubuntu/.pub-cache",
         FLUTTER_ROOT: "/home/ubuntu/flutter-sdk",
+        ANDROID_HOME: "/home/ubuntu/android-sdk",
+        ANDROID_SDK_ROOT: "/home/ubuntu/android-sdk",
+        JAVA_HOME: "/usr/lib/jvm/java-17-openjdk-amd64",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

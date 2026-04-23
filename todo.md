@@ -33,3 +33,7 @@
 - [x] Remover tela de login: site deve funcionar sem autenticação, direto para o dashboard
 - [x] Remover verificação de auth no frontend (Home.tsx, IDE.tsx)
 - [x] Remover verificação de auth no backend (expressRoutes.ts, routers.ts) — usar usuário padrão
+- [x] Instalar Android SDK (command-line tools) no servidor
+- [x] Configurar ANDROID_HOME e aceitar licenças
+- [x] Atualizar buildPipeline.ts para definir ANDROID_HOME no ambiente do processo de build
+- [x] Testar build APK com projeto Flutter real
