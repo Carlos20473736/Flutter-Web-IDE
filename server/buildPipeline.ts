@@ -1,0 +1,299 @@
+import { spawn } from "child_process";
+import path from "path";
+import fs from "fs";
+import { addBuildLog, updateProjectStatus } from "./db";
+
+const FLUTTER_BIN = "/home/ubuntu/flutter-sdk/bin/flutter";
+const PROJECTS_DIR = "/home/ubuntu/flutter-projects";
+
+// In-memory event emitter for SSE
+type LogListener = (data: { step: string; message: string }) => void;
+const listeners = new Map<number, Set<LogListener>>();
+
+export function subscribeToLogs(projectId: number, listener: LogListener) {
+  if (!listeners.has(projectId)) {
+    listeners.set(projectId, new Set());
+  }
+  listeners.get(projectId)!.add(listener);
+  return () => {
+    listeners.get(projectId)?.delete(listener);
+    if (listeners.get(projectId)?.size === 0) {
+      listeners.delete(projectId);
+    }
+  };
+}
+
+function emitLog(projectId: number, step: string, message: string) {
+  const subs = listeners.get(projectId);
+  if (subs) {
+    subs.forEach((listener) => {
+      listener({ step, message });
+    });
+  }
+  // Also persist to DB (fire and forget)
+  addBuildLog({ projectId, step: step as any, message }).catch(() => {});
+}
+
+function runCommand(
+  cmd: string,
+  args: string[],
+  cwd: string,
+  projectId: number,
+  step: string
+): Promise<number> {
+  return new Promise((resolve, reject) => {
+    emitLog(projectId, step, `$ ${cmd} ${args.join(" ")}\n`);
+
+    const proc = spawn(cmd, args, {
+      cwd,
+      env: {
+        ...process.env,
+        PATH: `/home/ubuntu/flutter-sdk/bin:${process.env.PATH}`,
+        PUB_CACHE: "/home/ubuntu/.pub-cache",
+        FLUTTER_ROOT: "/home/ubuntu/flutter-sdk",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    proc.stdout.on("data", (data: Buffer) => {
+      const text = data.toString();
+      emitLog(projectId, step, text);
+    });
+
+    proc.stderr.on("data", (data: Buffer) => {
+      const text = data.toString();
+      emitLog(projectId, step, text);
+    });
+
+    proc.on("close", (code) => {
+      resolve(code ?? 1);
+    });
+
+    proc.on("error", (err) => {
+      emitLog(projectId, step, `Error: ${err.message}\n`);
+      reject(err);
+    });
+  });
+}
+
+export function getProjectDir(projectId: number): string {
+  return path.join(PROJECTS_DIR, `project_${projectId}`);
+}
+
+export async function runBuildPipeline(
+  projectId: number,
+  zipPath: string,
+  buildType: "web" | "apk"
+) {
+  const projectDir = getProjectDir(projectId);
+  let flutterRoot: string | null = null;
+
+  try {
+    // If zipPath is provided, do extraction. Otherwise skip to build (rebuild case).
+    if (zipPath && fs.existsSync(zipPath)) {
+      // Step 1: Extract
+      await updateProjectStatus(projectId, "extracting");
+      emitLog(projectId, "extract", "Extracting ZIP archive...\n");
+
+      // Ensure project dir exists
+      fs.mkdirSync(projectDir, { recursive: true });
+
+      // Extract using unzip command
+      const extractCode = await runCommand(
+        "unzip",
+        ["-o", zipPath, "-d", projectDir],
+        projectDir,
+        projectId,
+        "extract"
+      );
+
+      if (extractCode !== 0) {
+        throw new Error("Failed to extract ZIP archive");
+      }
+
+      // Find the actual Flutter project root (look for pubspec.yaml)
+      flutterRoot = findFlutterRoot(projectDir);
+      if (!flutterRoot) {
+        throw new Error("No pubspec.yaml found in the uploaded project. Make sure it's a valid Flutter project.");
+      }
+
+      // Update localPath
+      await updateProjectStatus(projectId, "extracting", { localPath: flutterRoot });
+
+      emitLog(projectId, "extract", `Flutter project found at: ${flutterRoot}\n`);
+      emitLog(projectId, "extract", "Extraction completed successfully.\n");
+    } else {
+      // Rebuild case: find existing project root
+      emitLog(projectId, "extract", "Rebuild mode — using existing project files.\n");
+      const { getProjectById: getProj } = await import("./db");
+      const proj = await getProj(projectId);
+      flutterRoot = proj?.localPath || findFlutterRoot(projectDir);
+      if (!flutterRoot || !fs.existsSync(flutterRoot)) {
+        throw new Error("Project files not found. Please re-upload the project.");
+      }
+    }
+
+    // Step 2: Flutter pub get
+    await updateProjectStatus(projectId, "pub_get");
+    emitLog(projectId, "pub_get", "Installing dependencies...\n");
+
+    const pubGetCode = await runCommand(
+      FLUTTER_BIN,
+      ["pub", "get"],
+      flutterRoot,
+      projectId,
+      "pub_get"
+    );
+
+    if (pubGetCode !== 0) {
+      throw new Error("flutter pub get failed");
+    }
+
+    emitLog(projectId, "pub_get", "Dependencies installed successfully.\n");
+
+    // Step 3: Build
+    await updateProjectStatus(projectId, "building");
+    emitLog(projectId, "build", `Starting flutter build ${buildType}...\n`);
+
+    let buildArgs: string[];
+    if (buildType === "web") {
+      buildArgs = ["build", "web", "--release"];
+    } else {
+      buildArgs = ["build", "apk", "--release"];
+    }
+
+    const buildCode = await runCommand(
+      FLUTTER_BIN,
+      buildArgs,
+      flutterRoot,
+      projectId,
+      "build"
+    );
+
+    if (buildCode !== 0) {
+      throw new Error(`flutter build ${buildType} failed`);
+    }
+
+    emitLog(projectId, "build", `Build ${buildType} completed successfully!\n`);
+
+    // Step 4: Complete - determine output path
+    let outputPath: string;
+    if (buildType === "web") {
+      outputPath = path.join(flutterRoot, "build", "web");
+    } else {
+      outputPath = path.join(flutterRoot, "build", "app", "outputs", "flutter-apk", "app-release.apk");
+    }
+
+    await updateProjectStatus(projectId, "completed", {
+      buildOutputUrl: outputPath,
+      localPath: flutterRoot,
+    });
+
+    emitLog(projectId, "complete", `Build artifact available at: ${outputPath}\n`);
+    emitLog(projectId, "complete", "Pipeline completed successfully!\n");
+
+  } catch (error: any) {
+    const errorMsg = error.message || "Unknown error";
+    emitLog(projectId, "error", `Pipeline failed: ${errorMsg}\n`);
+    await updateProjectStatus(projectId, "failed", { errorMessage: errorMsg });
+  }
+}
+
+function findFlutterRoot(dir: string): string | null {
+  // Check current dir
+  if (fs.existsSync(path.join(dir, "pubspec.yaml"))) {
+    return dir;
+  }
+
+  // Check one level deep (common when ZIP contains a folder)
+  try {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        const subDir = path.join(dir, entry.name);
+        if (fs.existsSync(path.join(subDir, "pubspec.yaml"))) {
+          return subDir;
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
+}
+
+export function getFileTree(dirPath: string, basePath: string = ""): any[] {
+  const result: any[] = [];
+  try {
+    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+    // Sort: directories first, then files, alphabetically
+    const sorted = entries.sort((a, b) => {
+      if (a.isDirectory() && !b.isDirectory()) return -1;
+      if (!a.isDirectory() && b.isDirectory()) return 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    for (const entry of sorted) {
+      const relativePath = basePath ? `${basePath}/${entry.name}` : entry.name;
+      // Skip heavy directories
+      if (["build", ".dart_tool", ".idea", ".git", "node_modules", ".pub-cache", ".packages"].includes(entry.name)) {
+        result.push({
+          name: entry.name,
+          path: relativePath,
+          type: "directory",
+          children: [],
+          collapsed: true,
+        });
+        continue;
+      }
+
+      if (entry.isDirectory()) {
+        result.push({
+          name: entry.name,
+          path: relativePath,
+          type: "directory",
+          children: getFileTree(path.join(dirPath, entry.name), relativePath),
+        });
+      } else {
+        result.push({
+          name: entry.name,
+          path: relativePath,
+          type: "file",
+        });
+      }
+    }
+  } catch {
+    // ignore errors
+  }
+  return result;
+}
+
+export function readProjectFile(projectDir: string, filePath: string): string | null {
+  try {
+    const fullPath = path.join(projectDir, filePath);
+    // Security: ensure we don't escape project dir
+    const resolved = path.resolve(fullPath);
+    if (!resolved.startsWith(path.resolve(projectDir))) {
+      return null;
+    }
+    return fs.readFileSync(resolved, "utf-8");
+  } catch {
+    return null;
+  }
+}
+
+export function writeProjectFile(projectDir: string, filePath: string, content: string): boolean {
+  try {
+    const fullPath = path.join(projectDir, filePath);
+    const resolved = path.resolve(fullPath);
+    if (!resolved.startsWith(path.resolve(projectDir))) {
+      return false;
+    }
+    fs.mkdirSync(path.dirname(resolved), { recursive: true });
+    fs.writeFileSync(resolved, content, "utf-8");
+    return true;
+  } catch {
+    return false;
+  }
+}

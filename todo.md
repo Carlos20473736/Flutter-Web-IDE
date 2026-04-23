@@ -1,0 +1,32 @@
+# Flutter Web IDE - TODO
+
+- [x] Schema do banco: tabela projects (id, userId, name, status, zipKey, buildType, buildOutputKey, createdAt, updatedAt)
+- [x] Schema do banco: tabela build_logs (id, projectId, step, message, timestamp)
+- [x] API backend: endpoint POST /api/upload para upload de ZIP via multipart
+- [x] API backend: extração automática do ZIP no servidor após upload
+- [x] API backend: execução de "flutter pub get" com streaming de logs
+- [x] API backend: execução de "flutter build web" com streaming de logs
+- [x] API backend: execução de "flutter build apk" com streaming de logs
+- [x] API backend: endpoint para download do artefato compilado (build/web ou .apk)
+- [x] API backend: endpoint para listar arquivos do projeto (tree)
+- [x] API backend: endpoint para ler conteúdo de arquivo do projeto
+- [x] API backend: endpoint para salvar edição de arquivo do projeto
+- [x] API backend: SSE (Server-Sent Events) para streaming de logs em tempo real
+- [x] API backend: tRPC router para listar projetos do usuário
+- [x] API backend: tRPC router para obter detalhes/status de um projeto
+- [x] API backend: tRPC router para deletar projeto
+- [x] Frontend: Layout IDE com sidebar + editor central + terminal inferior
+- [x] Frontend: Explorador de arquivos na sidebar com tree view
+- [x] Frontend: Editor de código com syntax highlighting (CodeMirror)
+- [x] Frontend: Terminal integrado exibindo logs ao vivo via SSE
+- [x] Frontend: Painel de status do pipeline (Upload → Extração → pub get → Build → Pronto)
+- [x] Frontend: Botão de upload de ZIP com drag & drop
+- [x] Frontend: Seletor de tipo de build (web / apk)
+- [x] Frontend: Botão para download do artefato compilado
+- [x] Frontend: Lista de projetos do usuário com histórico de builds
+- [x] Frontend: Página inicial com dashboard de projetos
+- [x] Frontend: Visual elegante e sofisticado com tipografia cuidadosa
+- [x] Frontend: Tema escuro estilo IDE profissional
+- [x] Testes: vitest para rotas principais do backend
+- [x] Validar fluxo completo: upload real de ZIP Flutter autenticado com extração, pub get, build e logs SSE
+- [x] Melhorar visual: ajustar microdetalhes de tipografia, espaçamento e estados para acabamento premium
