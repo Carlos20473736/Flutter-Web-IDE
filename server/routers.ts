@@ -1,12 +1,12 @@
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
-import { publicProcedure, protectedProcedure, router } from "./_core/trpc";
+import { publicProcedure, router } from "./_core/trpc";
 import { z } from "zod";
 import {
   createProject,
   getProjectById,
-  getProjectsByUserId,
+  getAllProjects,
   updateProjectStatus,
   deleteProject,
   getBuildLogs,
@@ -31,72 +31,70 @@ export const appRouter = router({
   }),
 
   project: router({
-    list: protectedProcedure.query(async ({ ctx }) => {
-      return getProjectsByUserId(ctx.user.id);
+    list: publicProcedure.query(async () => {
+      return getAllProjects();
     }),
 
-    get: protectedProcedure
+    get: publicProcedure
       .input(z.object({ id: z.number() }))
-      .query(async ({ input, ctx }) => {
+      .query(async ({ input }) => {
         const project = await getProjectById(input.id);
-        if (!project || project.userId !== ctx.user.id) return null;
+        if (!project) return null;
         return project;
       }),
 
-    getLogs: protectedProcedure
+    getLogs: publicProcedure
       .input(z.object({ projectId: z.number() }))
-      .query(async ({ input, ctx }) => {
+      .query(async ({ input }) => {
         const project = await getProjectById(input.projectId);
-        if (!project || project.userId !== ctx.user.id) return [];
+        if (!project) return [];
         return getBuildLogs(input.projectId);
       }),
 
-    getFiles: protectedProcedure
+    getFiles: publicProcedure
       .input(z.object({ projectId: z.number() }))
-      .query(async ({ input, ctx }) => {
+      .query(async ({ input }) => {
         const project = await getProjectById(input.projectId);
-        if (!project || project.userId !== ctx.user.id) return [];
+        if (!project) return [];
         const projectDir = project.localPath || getProjectDir(input.projectId);
         return getFileTree(projectDir);
       }),
 
-    readFile: protectedProcedure
+    readFile: publicProcedure
       .input(z.object({ projectId: z.number(), filePath: z.string() }))
-      .query(async ({ input, ctx }) => {
+      .query(async ({ input }) => {
         const project = await getProjectById(input.projectId);
-        if (!project || project.userId !== ctx.user.id) return null;
+        if (!project) return null;
         const projectDir = project.localPath || getProjectDir(input.projectId);
         return readProjectFile(projectDir, input.filePath);
       }),
 
-    saveFile: protectedProcedure
+    saveFile: publicProcedure
       .input(z.object({ projectId: z.number(), filePath: z.string(), content: z.string() }))
-      .mutation(async ({ input, ctx }) => {
+      .mutation(async ({ input }) => {
         const project = await getProjectById(input.projectId);
-        if (!project || project.userId !== ctx.user.id) return { success: false };
+        if (!project) return { success: false };
         const projectDir = project.localPath || getProjectDir(input.projectId);
         const ok = writeProjectFile(projectDir, input.filePath, input.content);
         return { success: ok };
       }),
 
-    delete: protectedProcedure
+    delete: publicProcedure
       .input(z.object({ id: z.number() }))
-      .mutation(async ({ input, ctx }) => {
+      .mutation(async ({ input }) => {
         const project = await getProjectById(input.id);
-        if (!project || project.userId !== ctx.user.id) return { success: false };
+        if (!project) return { success: false };
         await deleteProject(input.id);
         return { success: true };
       }),
 
-    rebuild: protectedProcedure
+    rebuild: publicProcedure
       .input(z.object({ projectId: z.number(), buildType: z.enum(["web", "apk"]) }))
-      .mutation(async ({ input, ctx }) => {
+      .mutation(async ({ input }) => {
         const project = await getProjectById(input.projectId);
-        if (!project || project.userId !== ctx.user.id) return { success: false };
+        if (!project) return { success: false };
         if (!project.localPath) return { success: false };
-        // Reset status and rebuild
         await updateProjectStatus(input.projectId, "building");
-        // Run build in background
         runBuildPipeline(input.projectId, "", input.buildType).catch(() => {});
         return { success: true };
       }),

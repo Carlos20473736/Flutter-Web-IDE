@@ -4,7 +4,6 @@ import path from "path";
 import fs from "fs";
 import { createProject, updateProjectStatus, getProjectById } from "./db";
 import { runBuildPipeline, subscribeToLogs, getProjectDir } from "./buildPipeline";
-import { sdk } from "./_core/sdk";
 import { spawn } from "child_process";
 
 const UPLOAD_DIR = "/home/ubuntu/flutter-uploads";
@@ -26,19 +25,15 @@ const upload = multer({
   },
 });
 
+// Default guest userId for anonymous usage
+const GUEST_USER_ID = 0;
+
 export function registerExpressRoutes(app: express.Express) {
   const apiRouter = Router();
 
-  // Upload ZIP endpoint
+  // Upload ZIP endpoint — no auth required
   apiRouter.post("/upload", upload.single("file"), async (req: Request, res: Response) => {
     try {
-      // Authenticate user
-      const user = await sdk.authenticateRequest(req);
-      if (!user) {
-        res.status(401).json({ error: "Unauthorized" });
-        return;
-      }
-
       if (!req.file) {
         res.status(400).json({ error: "No file uploaded" });
         return;
@@ -47,9 +42,9 @@ export function registerExpressRoutes(app: express.Express) {
       const projectName = (req.body.name as string) || req.file.originalname.replace(".zip", "");
       const buildType = (req.body.buildType as string) === "apk" ? "apk" : "web";
 
-      // Create project in DB
+      // Create project in DB with guest user
       const projectId = await createProject({
-        userId: user.id,
+        userId: GUEST_USER_ID,
         name: projectName,
         status: "uploading",
         buildType: buildType as any,
@@ -78,15 +73,9 @@ export function registerExpressRoutes(app: express.Express) {
     }
   });
 
-  // SSE endpoint for real-time logs
+  // SSE endpoint for real-time logs — no auth required
   apiRouter.get("/logs/:projectId/stream", async (req: Request, res: Response) => {
     try {
-      const user = await sdk.authenticateRequest(req);
-      if (!user) {
-        res.status(401).json({ error: "Unauthorized" });
-        return;
-      }
-
       const projectId = parseInt(req.params.projectId);
       if (isNaN(projectId)) {
         res.status(400).json({ error: "Invalid project ID" });
@@ -94,7 +83,7 @@ export function registerExpressRoutes(app: express.Express) {
       }
 
       const project = await getProjectById(projectId);
-      if (!project || project.userId !== user.id) {
+      if (!project) {
         res.status(404).json({ error: "Project not found" });
         return;
       }
@@ -128,19 +117,13 @@ export function registerExpressRoutes(app: express.Express) {
     }
   });
 
-  // Download build artifact
+  // Download build artifact — no auth required
   apiRouter.get("/download/:projectId", async (req: Request, res: Response) => {
     try {
-      const user = await sdk.authenticateRequest(req);
-      if (!user) {
-        res.status(401).json({ error: "Unauthorized" });
-        return;
-      }
-
       const projectId = parseInt(req.params.projectId);
       const project = await getProjectById(projectId);
 
-      if (!project || project.userId !== user.id) {
+      if (!project) {
         res.status(404).json({ error: "Project not found" });
         return;
       }

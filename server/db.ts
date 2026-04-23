@@ -93,6 +93,12 @@ export async function getProjectsByUserId(userId: number) {
   return db.select().from(projects).where(eq(projects.userId, userId)).orderBy(desc(projects.createdAt));
 }
 
+export async function getAllProjects() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(projects).orderBy(desc(projects.createdAt));
+}
+
 export async function updateProjectStatus(id: number, status: string, extra?: Partial<{ buildOutputKey: string; buildOutputUrl: string; errorMessage: string; localPath: string }>) {
   const db = await getDb();
   if (!db) return;

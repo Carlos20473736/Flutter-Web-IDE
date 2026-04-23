@@ -1,4 +1,3 @@
-import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import { FileTree, type FileNode } from "@/components/FileTree";
 import { CodeEditor } from "@/components/CodeEditor";
@@ -16,7 +15,6 @@ import {
   Globe,
   Smartphone,
   Loader2,
-  Code2,
   FolderTree,
   RefreshCw,
   FileCode2,
@@ -32,7 +30,6 @@ export default function IDE() {
   const params = useParams<{ projectId: string }>();
   const projectId = parseInt(params.projectId || "0");
   const [, navigate] = useLocation();
-  const { user, isAuthenticated, loading: authLoading } = useAuth();
 
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [currentStatus, setCurrentStatus] = useState<ProjectStatus>("uploading");
@@ -41,14 +38,14 @@ export default function IDE() {
   // Fetch project details
   const { data: project, refetch: refetchProject } = trpc.project.get.useQuery(
     { id: projectId },
-    { enabled: isAuthenticated && projectId > 0, refetchInterval: 5000 }
+    { enabled: projectId > 0, refetchInterval: 5000 }
   );
 
   // Fetch file tree
   const { data: files, refetch: refetchFiles } = trpc.project.getFiles.useQuery(
     { projectId },
     {
-      enabled: isAuthenticated && projectId > 0 && currentStatus !== "uploading",
+      enabled: projectId > 0 && currentStatus !== "uploading",
       refetchInterval: currentStatus === "completed" || currentStatus === "failed" ? false : 8000,
     }
   );
@@ -56,7 +53,7 @@ export default function IDE() {
   // Fetch file content
   const { data: fileContent, isLoading: fileLoading } = trpc.project.readFile.useQuery(
     { projectId, filePath: selectedFile || "" },
-    { enabled: !!selectedFile && isAuthenticated }
+    { enabled: !!selectedFile }
   );
 
   // Save file mutation
@@ -117,22 +114,12 @@ export default function IDE() {
   // Memoize file tree
   const fileTree = useMemo(() => (files as FileNode[]) || [], [files]);
 
-  if (authLoading) {
-    return (
-      <div className="h-screen flex items-center justify-center bg-background">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
-  if (!project && !authLoading) {
+  if (!project) {
     return (
       <div className="h-screen flex flex-col items-center justify-center bg-background gap-4">
         <FileCode2 className="w-12 h-12 text-muted-foreground/30" />
-        <p className="text-muted-foreground font-medium">Project not found</p>
-        <Button variant="outline" onClick={() => navigate("/")}>
-          <ArrowLeft className="w-4 h-4 mr-2" /> Back to projects
-        </Button>
+        <p className="text-muted-foreground font-medium">Loading project...</p>
+        <Loader2 className="w-6 h-6 animate-spin text-primary" />
       </div>
     );
   }

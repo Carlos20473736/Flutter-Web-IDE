@@ -1,5 +1,3 @@
-import { useAuth } from "@/_core/hooks/useAuth";
-import { getLoginUrl } from "@/const";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,15 +9,11 @@ import {
   CheckCircle2,
   XCircle,
   Loader2,
-  LogIn,
   Smartphone,
   Globe,
-  Zap,
-  Terminal,
-  Code2,
-  Package,
   ArrowRight,
   Layers,
+  Code2,
 } from "lucide-react";
 import { useState, useCallback, useRef } from "react";
 import { useLocation } from "wouter";
@@ -45,17 +39,13 @@ function StatusBadge({ status }: { status: ProjectStatus }) {
 }
 
 export default function Home() {
-  const { user, loading: authLoading, isAuthenticated } = useAuth();
   const [, navigate] = useLocation();
   const [uploading, setUploading] = useState(false);
   const [buildType, setBuildType] = useState<"web" | "apk">("web");
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const { data: projects, isLoading: projectsLoading, refetch } = trpc.project.list.useQuery(
-    undefined,
-    { enabled: isAuthenticated }
-  );
+  const { data: projects, isLoading: projectsLoading, refetch } = trpc.project.list.useQuery();
 
   const deleteMutation = trpc.project.delete.useMutation({
     onSuccess: () => {
@@ -108,86 +98,6 @@ export default function Home() {
     [handleUpload]
   );
 
-  if (authLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-4">
-          <Loader2 className="w-8 h-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">Loading...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return (
-      <div className="min-h-screen flex flex-col bg-background overflow-hidden relative">
-        {/* Subtle background gradient */}
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[600px] bg-primary/5 rounded-full blur-[120px]" />
-          <div className="absolute bottom-0 right-0 w-[400px] h-[400px] bg-primary/3 rounded-full blur-[100px]" />
-        </div>
-
-        {/* Header */}
-        <header className="h-14 flex items-center px-6 relative z-10">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-primary/20 flex items-center justify-center">
-              <Layers className="w-4 h-4 text-primary" />
-            </div>
-            <span className="text-sm font-bold text-foreground tracking-tight">Flutter Web IDE</span>
-          </div>
-        </header>
-
-        {/* Hero */}
-        <div className="flex-1 flex flex-col items-center justify-center px-6 relative z-10">
-          <div className="max-w-2xl mx-auto text-center space-y-8">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20 text-primary text-sm font-medium">
-              <Zap className="w-4 h-4" />
-              Cloud Build Engine
-            </div>
-            <h1 className="text-5xl md:text-6xl font-bold tracking-tight text-foreground leading-[1.1]">
-              Compile Flutter
-              <br />
-              <span className="text-primary">in the Cloud</span>
-            </h1>
-            <p className="text-lg text-muted-foreground max-w-lg mx-auto leading-relaxed">
-              Upload your Flutter project ZIP, install dependencies automatically,
-              and build for Web or APK — all from your browser.
-            </p>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-lg mx-auto">
-              {[
-                { icon: Terminal, label: "Real-time logs" },
-                { icon: Code2, label: "Code editor" },
-                { icon: Package, label: "Auto pub get" },
-                { icon: Globe, label: "Web & APK" },
-              ].map((feat) => (
-                <div key={feat.label} className="flex flex-col items-center gap-2 p-3 rounded-xl bg-card/50 border border-border/50">
-                  <feat.icon className="w-5 h-5 text-primary" />
-                  <span className="text-xs text-muted-foreground font-medium">{feat.label}</span>
-                </div>
-              ))}
-            </div>
-
-            <Button
-              size="lg"
-              className="h-12 px-8 text-base font-semibold gap-2"
-              onClick={() => window.location.href = getLoginUrl()}
-            >
-              <LogIn className="w-5 h-5" />
-              Sign in to get started
-              <ArrowRight className="w-4 h-4" />
-            </Button>
-          </div>
-        </div>
-
-        <footer className="py-6 text-center text-xs text-muted-foreground/60 relative z-10">
-          Flutter Web IDE — Build Flutter projects in the cloud
-        </footer>
-      </div>
-    );
-  }
-
   return (
     <div className="min-h-screen flex flex-col bg-background">
       {/* Header */}
@@ -197,12 +107,6 @@ export default function Home() {
             <Layers className="w-4 h-4 text-primary" />
           </div>
           <h1 className="text-sm font-bold text-foreground tracking-tight">Flutter Web IDE</h1>
-        </div>
-        <div className="ml-auto flex items-center gap-4">
-          <span className="text-sm text-muted-foreground font-medium">{user?.name || user?.email}</span>
-          <div className="w-8 h-8 rounded-full bg-primary/15 flex items-center justify-center text-xs font-bold text-primary">
-            {(user?.name || user?.email || "U").charAt(0).toUpperCase()}
-          </div>
         </div>
       </header>
 

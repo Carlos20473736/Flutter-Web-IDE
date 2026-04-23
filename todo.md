@@ -30,3 +30,6 @@
 - [x] Testes: vitest para rotas principais do backend
 - [x] Validar fluxo completo: upload real de ZIP Flutter autenticado com extração, pub get, build e logs SSE
 - [x] Melhorar visual: ajustar microdetalhes de tipografia, espaçamento e estados para acabamento premium
+- [x] Remover tela de login: site deve funcionar sem autenticação, direto para o dashboard
+- [x] Remover verificação de auth no frontend (Home.tsx, IDE.tsx)
+- [x] Remover verificação de auth no backend (expressRoutes.ts, routers.ts) — usar usuário padrão
