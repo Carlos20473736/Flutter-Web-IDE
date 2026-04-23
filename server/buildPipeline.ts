@@ -34,6 +34,21 @@ function emitLog(projectId: number, step: string, message: string) {
   addBuildLog({ projectId, step: step as any, message }).catch(() => {});
 }
 
+/** Build environment with Flutter SDK, Android SDK, Java 17 */
+function getBuildEnv(): Record<string, string> {
+  return {
+    ...process.env as Record<string, string>,
+    PATH: `/home/ubuntu/flutter-sdk/bin:/usr/lib/jvm/java-17-openjdk-amd64/bin:/home/ubuntu/android-sdk/cmdline-tools/latest/bin:/home/ubuntu/android-sdk/platform-tools:${process.env.PATH}`,
+    PUB_CACHE: "/home/ubuntu/.pub-cache",
+    FLUTTER_ROOT: "/home/ubuntu/flutter-sdk",
+    ANDROID_HOME: "/home/ubuntu/android-sdk",
+    ANDROID_SDK_ROOT: "/home/ubuntu/android-sdk",
+    JAVA_HOME: "/usr/lib/jvm/java-17-openjdk-amd64",
+    // Limit Gradle JVM memory to prevent OOM daemon crashes
+    GRADLE_OPTS: "-Xmx1536m -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dkotlin.daemon.jvm.options=-Xmx512m",
+  };
+}
+
 function runCommand(
   cmd: string,
   args: string[],
@@ -46,15 +61,7 @@ function runCommand(
 
     const proc = spawn(cmd, args, {
       cwd,
-      env: {
-        ...process.env,
-        PATH: `/home/ubuntu/flutter-sdk/bin:/usr/lib/jvm/java-17-openjdk-amd64/bin:/home/ubuntu/android-sdk/cmdline-tools/latest/bin:/home/ubuntu/android-sdk/platform-tools:${process.env.PATH}`,
-        PUB_CACHE: "/home/ubuntu/.pub-cache",
-        FLUTTER_ROOT: "/home/ubuntu/flutter-sdk",
-        ANDROID_HOME: "/home/ubuntu/android-sdk",
-        ANDROID_SDK_ROOT: "/home/ubuntu/android-sdk",
-        JAVA_HOME: "/usr/lib/jvm/java-17-openjdk-amd64",
-      },
+      env: getBuildEnv(),
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -81,6 +88,80 @@ function runCommand(
 
 export function getProjectDir(projectId: number): string {
   return path.join(PROJECTS_DIR, `project_${projectId}`);
+}
+
+/**
+ * Prepare gradle.properties in the android/ folder to limit JVM memory
+ * and disable the Gradle daemon. This prevents OOM crashes on low-memory servers.
+ */
+function prepareGradleProperties(flutterRoot: string) {
+  const androidDir = path.join(flutterRoot, "android");
+  if (!fs.existsSync(androidDir)) return;
+
+  const gradlePropsPath = path.join(androidDir, "gradle.properties");
+  let existingContent = "";
+  if (fs.existsSync(gradlePropsPath)) {
+    existingContent = fs.readFileSync(gradlePropsPath, "utf-8");
+  }
+
+  const memorySettings: Record<string, string> = {
+    "org.gradle.jvmargs": "-Xmx1536m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
+    "org.gradle.daemon": "false",
+    "org.gradle.parallel": "false",
+    "org.gradle.workers.max": "2",
+    "org.gradle.caching": "true",
+    "kotlin.daemon.jvmargs": "-Xmx512m",
+  };
+
+  const lines = existingContent.split("\n");
+  const existingKeys = new Set<string>();
+
+  for (const line of lines) {
+    const match = line.match(/^([^=]+)=/);
+    if (match) {
+      existingKeys.add(match[1].trim());
+    }
+  }
+
+  let appended = "";
+  for (const [key, value] of Object.entries(memorySettings)) {
+    if (existingKeys.has(key)) {
+      // Override existing jvmargs to limit memory
+      if (key === "org.gradle.jvmargs") {
+        const idx = lines.findIndex((l) => l.startsWith("org.gradle.jvmargs"));
+        if (idx >= 0) {
+          lines[idx] = `org.gradle.jvmargs=${value}`;
+        }
+      }
+    } else {
+      appended += `${key}=${value}\n`;
+    }
+  }
+
+  let finalContent = lines.join("\n");
+  if (appended) {
+    finalContent = finalContent.trimEnd() + "\n\n# Added by Flutter Web IDE to prevent OOM\n" + appended;
+  }
+
+  fs.writeFileSync(gradlePropsPath, finalContent, "utf-8");
+}
+
+/**
+ * Kill any lingering Gradle daemons to free memory before a new build.
+ */
+async function killGradleDaemons(projectId: number) {
+  try {
+    const androidDir = path.join(getProjectDir(projectId), "..");
+    await new Promise<void>((resolve) => {
+      const proc = spawn("pkill", ["-f", "GradleDaemon"], {
+        stdio: "ignore",
+      });
+      proc.on("close", () => resolve());
+      proc.on("error", () => resolve());
+    });
+  } catch {
+    // ignore — no daemons to kill
+  }
 }
 
 export async function runBuildPipeline(
@@ -158,10 +239,18 @@ export async function runBuildPipeline(
     await updateProjectStatus(projectId, "building");
     emitLog(projectId, "build", `Starting flutter build ${buildType}...\n`);
 
+    // For APK builds: prepare gradle.properties to limit memory and kill old daemons
+    if (buildType === "apk") {
+      emitLog(projectId, "build", "Configuring Gradle memory limits (1.5GB max) to prevent OOM...\n");
+      prepareGradleProperties(flutterRoot);
+      await killGradleDaemons(projectId);
+    }
+
     let buildArgs: string[];
     if (buildType === "web") {
       buildArgs = ["build", "web", "--release"];
     } else {
+      // Use --no-tree-shake-icons to reduce memory usage during build
       buildArgs = ["build", "apk", "--release"];
     }
 

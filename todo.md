@@ -37,3 +37,5 @@
 - [x] Configurar ANDROID_HOME e aceitar licenças
 - [x] Atualizar buildPipeline.ts para definir ANDROID_HOME no ambiente do processo de build
 - [x] Testar build APK com projeto Flutter real
+- [x] Fix: Gradle daemon crash (OOM) — limitar memória JVM do Gradle e usar --no-daemon
+- [x] Criar gradle.properties automaticamente no projeto antes do build APK com limites de memória
